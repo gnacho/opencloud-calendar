@@ -35,23 +35,15 @@ updates:
           - '@opencloud-eu/*'
         update-types:
           - major
-      # #315 is why this one is here. @fullcalendar/vue3 7.2.0 arrived alone
-      # while core and the four plugins stayed on 6.1.22, which put two copies
-      # of CalendarOptions in the tree:
-      #
-      #   src/views/CalendarView.vue(190,34): error TS2322:
-      #   Type 'CalendarOptions' is not assignable to type 'CalendarOptions | undefined'
-      #
-      # Tests and the build passed anyway, so only type-check caught it.
-      #
-      # Grouping does not make that upgrade possible - daygrid, interaction,
-      # list and timegrid have no stable 7.x at all (they stopped at
-      # 7.0.0-rc.0 and their latest tag still points at 6.1.22). What it does
-      # is make the next attempt arrive as one pull request that fails
-      # honestly, instead of one that looks like a routine bump.
+      # One package is left of what used to be five, so this no longer groups a
+      # family - it keeps the connector and its peer together. 7.2.0 peers
+      # 'temporal-polyfill': '^1.0.7', so a 2.x of the polyfill on its own would
+      # arrive outside that range, and the two have to cross a major as one
+      # pull request or not at all.
       fullcalendar-major:
         patterns:
           - '@fullcalendar/*'
+          - 'temporal-polyfill'
         update-types:
           - major
       # @vitejs/plugin-vue@6.1.2 peers vue at '^3.2.25 || ^3.6.0-rc.15', so the
@@ -67,34 +59,6 @@ updates:
           - '@vitejs/plugin-vue'
         update-types:
           - major
-    # Held deliberately, not suppressed quietly. #328 measured what a v7 upgrade
-    # of these packages actually is: daygrid, timegrid, list and interaction
-    # ceased to exist as packages, @fullcalendar/core became an empty type shim
-    # with a 0-byte index.d.ts, and everything moved into the connector. On top
-    # of the import rewrite, none of the 19 class hooks CalendarView.vue styles
-    # survive - v7 ships 1267 hashed class names and not one readable one - so
-    # the styling has to be rebuilt on the theme palettes, and verified by
-    # looking at it.
-    #
-    # Until that is done, every weekly run reopens the same unmergeable pull
-    # request: #315 bumped vue3 alone and broke type-check with two copies of
-    # CalendarOptions, #326 bumped core alone and swapped the engine for the
-    # shim. Both were the configuration working correctly over a dependency set
-    # where the right answer is not a version change.
-    #
-    # Scoped to majors on purpose, and the cost is stated rather than glossed:
-    # 6.1.x patches still arrive through minor-and-patch, but `ignore` applies
-    # to "version updates and security updates" alike, so an advisory whose only
-    # fix is in 7.x would not arrive as a pull request either. Dependabot alerts
-    # are configured elsewhere and still fire; it is the automatic pull request
-    # that goes away. With no audit step in CI, that is the real exposure here,
-    # and it is the reason this is an entry with an expiry rather than a
-    # permanent one. The fullcalendar-major group above stays for the day it is
-    # removed.
-    ignore:
-      - dependency-name: '@fullcalendar/*'
-        update-types:
-          - version-update:semver-major
 
   # The class no advisory can reach: an action on a deprecated runtime never
   # produces one. Of nine sibling repos checked today, the only one that had
