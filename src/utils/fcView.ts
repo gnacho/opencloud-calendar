@@ -1,5 +1,5 @@
-import deLocale from '@fullcalendar/core/locales/de'
-import esLocale from '@fullcalendar/core/locales/es'
+import deLocale from '@fullcalendar/vue3/locales/de'
+import esLocale from '@fullcalendar/vue3/locales/es'
 import { isGerman, currentLanguage } from '@/composables/useI18n'
 
 /**

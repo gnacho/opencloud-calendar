@@ -56,15 +56,17 @@ export function useFcEvents(deps: {
     return findCalendarByHref(calendars.value, href)?.color ?? DEFAULT_CALENDAR_COLOR
   }
 
-  // The colour is the user's choice and can be anything, including white. The
-  // text follows it (black on light, white on dark), and a near-white chip gets
-  // the outline token as border so it does not dissolve into the day cell - the
-  // list view's dot and the time-grid block are drawn from borderColor too.
+  // The colour is the user's choice and can be anything, including white, and the
+  // text follows it (black on light, white on dark). FullCalendar 7 paints the
+  // chip, the list view's dot and the time-grid block from one `color`, so the
+  // separate border v6 took as `borderColor` has nowhere to live in the data.
+  // A near-white chip would dissolve into the day cell without one, so that case
+  // carries a class instead and the stylesheet hangs the outline token on it.
   function eventColors(color: string) {
     return {
-      backgroundColor: color,
-      borderColor: isNearWhite(color) ? 'var(--oc-role-outline, #b0b0b0)' : color,
-      textColor: contrastText(color)
+      color,
+      contrastColor: contrastText(color),
+      ...(isNearWhite(color) ? { className: 'cal-event-pale' } : {})
     }
   }
 

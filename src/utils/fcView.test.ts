@@ -5,8 +5,8 @@
 // passing. The locale half had none: FullCalendar needs its own locale object,
 // and getting it wrong leaves the grid in English inside a translated app.
 import { describe, it, expect, afterEach } from 'vitest'
-import deLocale from '@fullcalendar/core/locales/de'
-import esLocale from '@fullcalendar/core/locales/es'
+import deLocale from '@fullcalendar/vue3/locales/de'
+import esLocale from '@fullcalendar/vue3/locales/es'
 import { getInitialView, getFcLocale } from './fcView'
 
 /** The path the app was entered by, which is all getInitialView reads. */

@@ -93,7 +93,7 @@ describe('which calendar an event takes its colour from', () => {
       calendars: [calendar(PERSONAL, '#3498db')]
     })
 
-    expect(drawnEvent.backgroundColor).toBe('#3498db')
+    expect(drawnEvent.color).toBe('#3498db')
   })
 
   it('falls back to the app default for a calendar it cannot find', () => {
@@ -102,31 +102,33 @@ describe('which calendar an event takes its colour from', () => {
       calendars: [calendar(PERSONAL, '#3498db')]
     })
 
-    expect(drawnEvent.backgroundColor).toBe(DEFAULT_CALENDAR_COLOR)
+    expect(drawnEvent.color).toBe(DEFAULT_CALENDAR_COLOR)
   })
 
   it('outlines a near-white event so it does not dissolve into the day cell', () => {
     const [pale] = drawn({ events: [anEvent()], calendars: [calendar(PERSONAL, '#ffffff')] })
     const [dark] = drawn({ events: [anEvent()], calendars: [calendar(PERSONAL, '#1a1a1a')] })
 
-    expect(pale.borderColor).toBe('var(--oc-role-outline, #b0b0b0)')
-    expect(pale.textColor).toBe('#000000')
-    // Anything else is drawn as its own colour, border included, because the
-    // list view's dot and the time-grid block come from borderColor too.
-    expect(dark.borderColor).toBe('#1a1a1a')
-    expect(dark.textColor).toBe('#ffffff')
+    // v7 paints fill and border from one colour, so the outline the pale case
+    // needs cannot be a data field any more: it rides on a class the stylesheet
+    // picks up. Anything else is simply drawn as its own colour.
+    expect(pale.className).toBe('cal-event-pale')
+    expect(pale.contrastColor).toBe('#000000')
+    expect(dark.className).toBeUndefined()
+    expect(dark.color).toBe('#1a1a1a')
+    expect(dark.contrastColor).toBe('#ffffff')
   })
 
   it('gives a feed without a colour of its own a neutral grey', () => {
     const [feed] = drawn({ subscriptionEvents: [anEvent()] })
 
-    expect(feed.backgroundColor).toBe('#888')
+    expect(feed.color).toBe('#888')
   })
 
   it('uses the feed colour when the subscription has one', () => {
     const [feed] = drawn({ subscriptionEvents: [{ ...anEvent(), color: '#2ecc71' }] })
 
-    expect(feed.backgroundColor).toBe('#2ecc71')
+    expect(feed.color).toBe('#2ecc71')
   })
 })
 
