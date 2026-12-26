@@ -306,17 +306,28 @@ import UpdateBanner from '@/components/UpdateBanner.vue'
 import FullCalendar from '@fullcalendar/vue3'
 import type {
   CalendarOptions,
-  EventClickArg,
-  DateSelectArg,
-  DatesSetArg,
-  EventDropArg,
-  EventMountArg
-} from '@fullcalendar/core'
-import type { EventResizeDoneArg } from '@fullcalendar/interaction'
-import dayGridPlugin from '@fullcalendar/daygrid'
-import timeGridPlugin from '@fullcalendar/timegrid'
-import listPlugin from '@fullcalendar/list'
-import interactionPlugin from '@fullcalendar/interaction'
+  EventClickInfo,
+  DateSelectInfo,
+  DatesSetInfo,
+  EventDropInfo,
+  EventResizeDoneInfo,
+  EventDisplayInfo,
+  DayCellInfo,
+  ButtonInfo,
+  MountInfo
+} from '@fullcalendar/vue3'
+import dayGridPlugin from '@fullcalendar/vue3/daygrid'
+import timeGridPlugin from '@fullcalendar/vue3/timegrid'
+import listPlugin from '@fullcalendar/vue3/list'
+import interactionPlugin from '@fullcalendar/vue3/interaction'
+import classicTheme from '@fullcalendar/vue3/themes/classic'
+// v7 ships no stylesheet of its own - v6 injected one - so without these three
+// the calendar renders as unstyled divs. The skeleton carries the layout core
+// depends on, the theme the look, and the palette the stock colours that the
+// OpenCloud role tokens further down override for this calendar alone.
+import '@fullcalendar/vue3/skeleton.css'
+import '@fullcalendar/vue3/themes/classic/theme.css'
+import '@fullcalendar/vue3/themes/classic/palette.css'
 import EventDialog from '@/components/EventDialog.vue'
 import ViewSwitcher from '@/components/ViewSwitcher.vue'
 import ScopeDialog from '@/components/ScopeDialog.vue'
@@ -585,7 +596,7 @@ const { TOOLTIP_ID, fillTooltip, showTooltip, positionTooltip, positionTooltipAt
 // current range being displayed - re-fetch when it changes
 let currentRange = { start: new Date(), end: new Date() }
 
-function onDatesSet(info: DatesSetArg) {
+function onDatesSet(info: DatesSetInfo) {
   currentRange = { start: info.start, end: info.end }
   loadEvents(info.start, info.end)
   // Feeds are already downloaded; this only expands the text held for each of
@@ -616,10 +627,20 @@ async function reload() {
   loadEvents(currentRange.start, currentRange.end)
 }
 
+// A near-white event has nothing to show for itself on a light surface, and v7
+// paints the chip, the list dot and the block from the single colour the data
+// carries. useFcEvents tags those events; each view then needs the outline put
+// back on the part it actually draws.
+const isPaleEvent = (info: EventDisplayInfo) => info.event.className.includes('cal-event-pale')
+
 const fcRef = ref<InstanceType<typeof FullCalendar> | null>(null)
 
 const calendarOptions = computed<CalendarOptions>(() => ({
-  plugins: [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin],
+  plugins: [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, classicTheme],
+  // Lands on the calendar root, the "+N more" popover and the floating copy
+  // dragged across the grid. The last two are mounted outside this component, so
+  // a scoped selector or an ancestor rule would miss them entirely.
+  scopeClass: 'cal-fc',
   initialView: getInitialView(),
   locale: getFcLocale(),
   headerToolbar: {
@@ -627,25 +648,25 @@ const calendarOptions = computed<CalendarOptions>(() => ({
     center: 'title',
     right: 'dayGridMonth,timeGridWeek,timeGridDay,listWeek'
   },
-  views: {
-    listWeek: { buttonText: t('list') }
+  buttons: {
+    listWeek: { text: t('list') }
   },
   dayMaxEvents: true,
   selectable: true,
   editable: true,
   eventResizableFromStart: true,
   events: fcEvents.value,
-  select(info: DateSelectArg) {
+  select(info: DateSelectInfo) {
     // FC end is exclusive for all-day selections → shift back one day for the dialog
     const end = info.allDay ? addDays(info.end, -1) : info.end
     openNewEvent(info.start, end, info.allDay)
   },
-  eventClick(info: EventClickArg) {
+  eventClick(info: EventClickInfo) {
     if (info.event.extendedProps.readonly) return
     const ev = info.event.extendedProps.event as CalendarEvent
     openEditEvent(ev)
   },
-  eventDidMount(info: EventMountArg) {
+  eventDidMount(info: MountInfo<EventDisplayInfo>) {
     const ev = info.event.extendedProps.event as CalendarEvent | undefined
     if (!ev) return
 
@@ -682,7 +703,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
     // The listeners go away with the element; the shared tooltip does not.
     hideTooltip()
   },
-  async eventDrop(info: EventDropArg) {
+  async eventDrop(info: EventDropInfo) {
     const ev = info.event.extendedProps.event as CalendarEvent
     const updated: CalendarEvent = {
       ...ev,
@@ -701,7 +722,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
       reportError(e)
     }
   },
-  async eventResize(info: EventResizeDoneArg) {
+  async eventResize(info: EventResizeDoneInfo) {
     const ev = info.event.extendedProps.event as CalendarEvent
     const updated: CalendarEvent = {
       ...ev,
@@ -720,10 +741,28 @@ const calendarOptions = computed<CalendarOptions>(() => ({
       reportError(e)
     }
   },
-  eventClassNames(arg) {
-    const ev = arg.event.extendedProps.event as CalendarEvent
-    return ev.seriesUid || ev.rrule ? ['fc-event-recurring'] : []
+  eventClass(info: EventDisplayInfo) {
+    const ev = info.event.extendedProps.event as CalendarEvent
+    return ev.seriesUid || ev.rrule ? 'cal-event-recurring' : undefined
   },
+  // The title itself, in both the grid chip and the list row. The recurrence
+  // mark hangs off this and not off the row: the list row is a full-width grid,
+  // so an ::after there lands against the far right edge, yards from the text.
+  eventTitleClass: 'cal-event-title',
+  blockEventClass: (info: EventDisplayInfo) =>
+    isPaleEvent(info) ? 'cal-event-pale-block' : undefined,
+  listItemEventBeforeClass: (info: EventDisplayInfo) =>
+    isPaleEvent(info) ? 'cal-event-pale-dot' : undefined,
+  // v7 removed .fc-daygrid-day-number, so the pill on today's date is anchored
+  // here instead: this is the element that holds the day number.
+  dayCellTopInnerClass: (info: DayCellInfo) => (info.isToday ? 'cal-day-number-today' : undefined),
+  // The quiet grey the day cells had in v6. Today is left out on purpose: its
+  // tint is painted on this very element, and a background here would bury it.
+  dayCellClass: (info: DayCellInfo) =>
+    info.isToday ? undefined : info.isOther ? 'cal-day-cell cal-day-other' : 'cal-day-cell',
+  // Classic pays for hover, press and the selected view out of one variable, so
+  // the selected button is the only one tagged and the stylesheet switches it.
+  buttonClass: (info: ButtonInfo) => (info.isSelected ? 'cal-button-selected' : undefined),
   datesSet: onDatesSet,
   height: '100%',
   firstDay: 1, // Monday
@@ -1245,154 +1284,123 @@ watch(calendars, () => {
   opacity: 1;
   text-decoration: underline;
 }
+</style>
 
-/* ---- FullCalendar theming, driven by the OpenCloud role tokens ---- */
-:deep(.fc) {
-  --fc-border-color: var(--oc-role-outline-variant, #d0d0d0);
-  --fc-page-bg-color: var(--oc-role-surface);
-  --fc-neutral-bg-color: var(--oc-role-surface-container-high);
-  --fc-neutral-text-color: var(--oc-role-on-surface-variant);
-  --fc-today-bg-color: color-mix(in srgb, var(--oc-role-primary) 14%, transparent);
-  --fc-button-bg-color: var(--oc-role-surface-container-high);
-  --fc-button-border-color: var(--oc-role-outline-variant, #d0d0d0);
-  --fc-button-hover-bg-color: var(--oc-role-surface);
-  --fc-button-hover-border-color: var(--oc-role-outline, #b0b0b0);
-  --fc-button-active-bg-color: var(--oc-role-primary);
-  --fc-button-active-border-color: var(--oc-role-primary);
-  --fc-button-text-color: var(--oc-role-on-surface);
-  --fc-list-event-hover-bg-color: var(--oc-role-surface-container-high);
-  color: var(--oc-role-on-surface);
+<!-- Not scoped: the tooltip is mounted on <body>, outside this component's subtree. -->
+<style>
+/* ---- FullCalendar, driven by the OpenCloud role tokens ---------------------
+
+   v7 names its own elements with hashed classes (.fc-2q, .fc-classic-0Bj), so
+   the twenty-five :deep(.fc-*) rules that used to live here have nothing left to
+   select. What they did is done through the theme's palette instead, declared on
+   `scopeClass` rather than :root so it stays this calendar's business - and so
+   the "+N more" popover and the copy dragged across the grid, both mounted on
+   <body>, inherit it as well.
+
+   Only the values the app actually cares about are overridden; the stock palette
+   is imported and supplies the rest. */
+.cal-fc {
+  /* Neutral fills, by weight: faint is the resting day cell and the list's
+     hover, muted its hover, strong the heaviest the theme reaches for. */
+  --fc-classic-background: var(--oc-role-surface);
+  --fc-classic-faint: var(--oc-role-surface-container, #f9f9f9);
+  --fc-classic-muted: var(--oc-role-surface-container-high, #f0f0f0);
+  --fc-classic-strong: var(--oc-role-surface-container-highest, #e8e8e8);
+
+  /* Text. Classic declares its own colour on the inner parts, so leaving these
+     unset would not inherit the app's - it would show the theme's near-black on
+     the dark surface. */
+  --fc-classic-foreground: var(--oc-role-on-surface);
+  --fc-classic-muted-foreground: var(--oc-role-on-surface-variant);
+  --fc-classic-faint-foreground: var(--oc-role-on-surface-variant);
+
+  /* Grid lines */
+  --fc-classic-border: var(--oc-role-outline-variant, #d0d0d0);
+  --fc-classic-strong-border: var(--oc-role-outline, #b0b0b0);
+
+  /* Accents. The event colour is a per-calendar value the data supplies, so what
+     is set here is only the fallback for an event that arrives without one. */
+  --fc-classic-primary: var(--oc-role-primary, #0082c9);
+  --fc-classic-primary-foreground: var(--oc-role-on-primary, #fff);
+  --fc-classic-event: var(--oc-role-primary, #0082c9);
+  --fc-classic-event-contrast: var(--oc-role-on-primary, #fff);
+  --fc-classic-now: var(--oc-role-error, #ef4444);
+  --fc-classic-highlight: color-mix(in srgb, var(--oc-role-primary, #0082c9) 24%, transparent);
+  --fc-classic-today: color-mix(in srgb, var(--oc-role-primary, #0082c9) 14%, transparent);
+
+  /* Buttons. v6 had a quiet surface at rest and primary on the selected view
+     only. Classic spends one pair of variables on hover, press and selected
+     alike, so the quiet value is the base here and .cal-button-selected below
+     switches just the one button that should read as chosen. */
+  --fc-classic-button: var(--oc-role-surface-container-high, #f0f0f0);
+  --fc-classic-button-border: var(--oc-role-outline-variant, #d0d0d0);
+  --fc-classic-button-foreground: var(--oc-role-on-surface);
+  --fc-classic-button-strong: var(--oc-role-surface);
+  --fc-classic-button-strong-border: var(--oc-role-outline, #b0b0b0);
+  --fc-classic-button-outline: var(--oc-role-primary, #0082c9);
+
+  /* The title heads a panel inside Web, not a page of its own. */
+  --fc-classic-toolbar-title-font-size: 1.1rem;
 }
 
-:deep(.fc .fc-button-primary:not(:disabled).fc-button-active),
-:deep(.fc .fc-button-primary:not(:disabled):active) {
-  color: var(--oc-role-on-primary, #fff);
-}
-
-:deep(.fc .fc-col-header-cell-cushion),
-:deep(.fc .fc-daygrid-day-number),
-:deep(.fc .fc-list-day-cushion),
-:deep(.fc a) {
-  color: var(--oc-role-on-surface);
-}
-
-:deep(.fc .fc-toolbar-title) {
-  color: var(--oc-role-on-surface);
-  font-size: 1.1rem;
-}
-
-:deep(.fc .fc-list-empty) {
-  background: var(--oc-role-surface);
-  color: var(--oc-role-on-surface-variant);
-}
-
-/* Day cell backgrounds - light mode */
-:deep(.fc-daygrid-day) {
-  background: var(--oc-role-surface-container, #f9f9f9);
-}
-:deep(.fc-daygrid-day:hover) {
-  background: var(--oc-role-surface-container-high, #f0f0f0);
-}
-:deep(.fc-day-other) {
-  background: var(--oc-role-surface-container-high, #f3f3f3);
-  opacity: 0.6;
-}
-:deep(.fc-day-today.fc-daygrid-day) {
-  /* !important is needed to beat FullCalendar's own rule, which is why this
-     cannot simply rely on --fc-today-bg-color set above. */
-  background: color-mix(in srgb, var(--oc-role-primary, #0082c9) 14%, transparent) !important;
+.cal-fc .cal-button-selected {
+  --fc-classic-button-strong: var(--oc-role-primary, #0082c9);
+  --fc-classic-button-strong-border: var(--oc-role-primary, #0082c9);
+  --fc-classic-button-foreground: var(--oc-role-on-primary, #fff);
 }
 
 /* A wash of primary over the cell is all the tint can be - any stronger and the
    event chips sitting on it lose contrast - and that is too little to pick out
    of a 42-cell grid at a glance, in either theme. The date itself therefore
-   carries the marker: a filled pill in primary, paired with
-   --oc-role-on-primary because the dark theme's primary is a light blue that
-   white digits vanish into. */
-:deep(.fc .fc-daygrid-day-number) {
+   carries the marker: a filled pill in primary, paired with --oc-role-on-primary
+   because the dark theme's primary is a light blue that white digits vanish
+   into. In v6 this hung off .fc-daygrid-day-number; v7 has no such class, so the
+   element is tagged through dayCellTopInnerClass instead. */
+.cal-fc .cal-day-number-today {
   min-width: 1.7em;
   padding: 0.1em 0.4em;
   border-radius: 999px;
   text-align: center;
-}
-:deep(.fc .fc-day-today .fc-daygrid-day-number) {
   background: var(--oc-role-primary, #0082c9);
   color: var(--oc-role-on-primary, #fff);
   font-weight: 700;
 }
 
-/* Recurring event indicator */
-:deep(.fc-event-recurring .fc-event-title::after),
-:deep(.fc-event-recurring .fc-list-event-title::after) {
+/* Recurring event indicator, hung off the title in both the grid chip and the
+   list row. */
+.cal-fc .cal-event-recurring .cal-event-title::after {
   content: ' ↻';
   font-size: 0.8em;
   opacity: 0.75;
 }
 
-/* timeGrid (week/day): bar at bottom of timed events */
-:deep(.fc-timegrid-event .fc-event-resizer-end::after) {
-  content: '';
-  display: block;
-  width: 24px;
-  height: 4px;
-  background: rgba(255, 255, 255, 0.6);
-  border-radius: 2px;
-  margin: 0 auto;
-  margin-top: 2px;
+/* The near-white case, per view. In the grid the chip is a filled block that
+   needs an edge; in the list the colour is a dot drawn as a 4px ring, so the
+   ring itself is what has to be recoloured - putting a border on the row would
+   draw a box around the text instead. */
+.cal-fc .cal-event-pale-block {
+  border: 1px solid var(--oc-role-outline, #b0b0b0);
 }
 
-/* dayGrid (month): vertical bars at left and right edges of multi-day events.
-   FC already sets position:absolute on these - do NOT override it. */
-:deep(.fc-daygrid-event .fc-event-resizer-start),
-:deep(.fc-daygrid-event .fc-event-resizer-end) {
-  width: 14px;
-  cursor: ew-resize;
-}
-/* Show the bar only on real events, not on the drag mirror clone */
-:deep(.fc-daygrid-event:not(.fc-event-mirror) .fc-event-resizer-start::after),
-:deep(.fc-daygrid-event:not(.fc-event-mirror) .fc-event-resizer-end::after) {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 4px;
-  height: 14px;
-  background: rgba(255, 255, 255, 0.65);
-  border-radius: 2px;
-  pointer-events: none;
+.cal-fc .cal-event-pale-dot {
+  border-color: var(--oc-role-outline, #b0b0b0);
 }
 
-/* Replace icon font (blocked by CSP font-src) with unicode characters */
-:deep(.fc-icon) {
-  font-family: inherit !important;
-  font-size: 1rem !important;
+/* The day cells carried a quiet grey in v6 and the days spilling in from the
+   neighbouring months were dimmed. Classic leaves both to the page background. */
+.cal-fc .cal-day-cell {
+  background: var(--oc-role-surface-container, #f9f9f9);
 }
-:deep(.fc-icon-chevron-left::before) {
-  content: '‹' !important;
-}
-:deep(.fc-icon-chevron-right::before) {
-  content: '›' !important;
-}
-:deep(.fc-icon-chevrons-left::before) {
-  content: '«' !important;
-}
-:deep(.fc-icon-chevrons-right::before) {
-  content: '»' !important;
-}
-:deep(.fc-icon-minus::before) {
-  content: '−' !important;
-}
-:deep(.fc-icon-plus::before) {
-  content: '+' !important;
-}
-:deep(.fc-icon-x::before) {
-  content: '×' !important;
-}
-</style>
 
-<!-- Not scoped: the tooltip is mounted on <body>, outside this component's subtree. -->
-<style>
+.cal-fc .cal-day-cell:hover {
+  background: var(--oc-role-surface-container-high, #f0f0f0);
+}
+
+.cal-fc .cal-day-other {
+  background: var(--oc-role-surface-container-high, #f3f3f3);
+  opacity: 0.6;
+}
+
 .calendar-event-tooltip {
   position: fixed;
   /* Above FullCalendar's "+N more" popover, which injects z-index: 9999 at

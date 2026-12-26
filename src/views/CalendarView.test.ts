@@ -344,7 +344,7 @@ describe('the events handed to FullCalendar', () => {
     events.value = [anEvent({ color: '#ff0000' })]
     mountView()
     await nextTick()
-    expect(fc().events[0].backgroundColor).toBe('#3498db')
+    expect(fc().events[0].color).toBe('#3498db')
     expect(fc().events[0].extendedProps.readonly).toBe(false)
   })
 
@@ -352,7 +352,7 @@ describe('the events handed to FullCalendar', () => {
     events.value = [anEvent({ calendarHref: `${WORK}evt-1.ics` })]
     mountView()
     await nextTick()
-    expect(fc().events[0].backgroundColor).toBe('#e67e22')
+    expect(fc().events[0].color).toBe('#e67e22')
   })
 
   it('leaves out the events of a hidden calendar', async () => {
@@ -388,7 +388,7 @@ describe('the events handed to FullCalendar', () => {
     mountView()
     await nextTick()
     const [feed] = fc().events
-    expect([feed.editable, feed.extendedProps.readonly, feed.backgroundColor]).toEqual([
+    expect([feed.editable, feed.extendedProps.readonly, feed.color]).toEqual([
       false,
       true,
       '#8e44ad'
@@ -403,9 +403,11 @@ describe('the events handed to FullCalendar', () => {
     mountView()
     await nextTick()
     const [ev] = fc().events
-    expect(ev.backgroundColor).toBe('#ffffff')
-    expect(ev.borderColor).not.toBe('#ffffff')
-    expect(ev.textColor).toBe('#000000')
+    expect(ev.color).toBe('#ffffff')
+    // v7 draws fill and border from the one colour, so the border the pale case
+    // needs is a class the stylesheet picks up, not a second field in the data.
+    expect(ev.className).toBe('cal-event-pale')
+    expect(ev.contrastColor).toBe('#000000')
   })
 
   it('marks a recurring event with a class an isolated one does not get', async () => {
@@ -414,9 +416,9 @@ describe('the events handed to FullCalendar', () => {
     const byRule = { event: { extendedProps: { event: anEvent({ rrule: 'FREQ=WEEKLY' }) } } }
     mountView()
     await nextTick()
-    expect(fc().eventClassNames(single as any)).toEqual([])
-    expect(fc().eventClassNames(series as any)).toEqual(['fc-event-recurring'])
-    expect(fc().eventClassNames(byRule as any)).toEqual(['fc-event-recurring'])
+    expect(fc().eventClass(single as any)).toBeUndefined()
+    expect(fc().eventClass(series as any)).toBe('cal-event-recurring')
+    expect(fc().eventClass(byRule as any)).toBe('cal-event-recurring')
   })
 })
 
