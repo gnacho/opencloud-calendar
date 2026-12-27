@@ -19,7 +19,6 @@
   },
   "dependencies": {
     "@fullcalendar/vue3": "^7.2.0",
-    "@opencloud-eu/extension-sdk": "^9.0.0",
     "@opencloud-eu/web-client": "^9.0.0",
     "@opencloud-eu/web-pkg": "^9.0.0",
     "ical.js": "^2.2.1",
@@ -34,6 +33,7 @@
   },
   "devDependencies": {
     "@opencloud-eu/eslint-config": "^9.0.0",
+    "@opencloud-eu/extension-sdk": "^9.0.0",
     "@opencloud-eu/prettier-config": "^9.0.0",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "6.1.2",
