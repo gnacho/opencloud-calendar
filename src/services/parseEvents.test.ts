@@ -47,7 +47,11 @@ const UNREACHABLE = 'FREQ=MINUTELY;BYMONTH=1'
 // or hostile RRULE walks the iterator until the tab dies. Every limit below is
 // therefore load-bearing, and each test pins the actual figure rather than
 // "some limit applies", because a cap that silently grows is no cap.
-describe('the expansion budget', () => {
+// The timeout is stated here, not globally: these cases spend seconds on purpose
+// walking a 50,000-step budget, and on a loaded machine the slowest clears the
+// 5 s default by a quarter (#334). Raising it for the whole suite would hide a
+// genuine hang in the other 1500 tests, which have no business taking seconds.
+describe('the expansion budget', { timeout: 20_000 }, () => {
   // Regression: the step limit applied per event only, so a feed full of
   // FREQ=MINUTELY events starting in 1900 froze the tab for minutes.
   it('stops expanding once the shared step budget is spent', () => {

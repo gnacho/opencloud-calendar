@@ -23,7 +23,12 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.{test,spec}.ts'],
-    environment: 'happy-dom',
+    // happy-dom used to be the default here, so it was built once per test file: 56
+    // times, which vitest itself reported as a third of the tracked time, and that
+    // load is what pushed the heavy expansion tests past their timeout (#334).
+    // Measured by flipping this to node: 54 of the 56 files never needed a DOM. The
+    // two that do ask for it with a `@vitest-environment happy-dom` docblock.
+    environment: 'node',
     // Pinned so the all-day/DST cases in eventFormat.test.ts exercise a zone that
     // actually has a spring-forward change — under UTC they would pass vacuously.
     env: { TZ: 'Europe/Berlin' },

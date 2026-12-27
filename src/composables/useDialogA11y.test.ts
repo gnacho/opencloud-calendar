@@ -1,3 +1,7 @@
+// @vitest-environment happy-dom
+//
+// This mounts real components and asserts where the focus goes, which is a DOM
+// question, so this file is one of the two that genuinely needs one (#334).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, defineComponent, h, ref, type App } from 'vue'
 import { useDialogA11y } from './useDialogA11y'
