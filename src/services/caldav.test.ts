@@ -1,3 +1,7 @@
+// @vitest-environment happy-dom
+//
+// The parsing here goes through DOMParser, which the browser provides and node does
+// not, so this file is one of the two that genuinely needs a DOM (#334).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   escapeXml,
