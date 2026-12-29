@@ -81,46 +81,67 @@ export function splitCalendarObjects(ics: string): SplitResult {
 
   const byUid = new Map<string, ICAL.Component[]>()
   const skipped: SplitResult['skipped'] = []
-  for (const vevent of root.getAllSubcomponents('vevent')) {
-    const uid = vevent.getFirstPropertyValue('uid')
-    const summary = vevent.getFirstPropertyValue('summary')
-    if (typeof uid !== 'string' || !uid) {
-      // Inventing a UID would turn re-importing the same file into duplicates,
-      // so an event without one is reported instead of guessed at.
-      skipped.push({
-        reason: 'missing UID',
-        summary: typeof summary === 'string' ? summary : undefined
-      })
-      continue
+  // VEVENT and VTODO are both objects this app reads back (the tasks view reads
+  // VTODO from the same collections), so an import has to carry both. A
+  // VJOURNAL is not modelled anywhere and is reported below instead of being
+  // dropped without a word (#339).
+  for (const kind of ['vevent', 'vtodo'] as const) {
+    for (const comp of root.getAllSubcomponents(kind)) {
+      const uid = comp.getFirstPropertyValue('uid')
+      const summary = comp.getFirstPropertyValue('summary')
+      if (typeof uid !== 'string' || !uid) {
+        // Inventing a UID would turn re-importing the same file into duplicates,
+        // so an object without one is reported instead of guessed at.
+        skipped.push({
+          reason: 'missing UID',
+          summary: typeof summary === 'string' ? summary : undefined
+        })
+        continue
+      }
+      // An event with no date has nowhere on the grid to go. A task does not
+      // need one: VTODO allows DUE to be absent and a task without a date is
+      // still a task (#339).
+      if (kind === 'vevent' && !comp.getFirstPropertyValue('dtstart')) {
+        skipped.push({
+          reason: 'missing DTSTART',
+          summary: typeof summary === 'string' ? summary : undefined
+        })
+        continue
+      }
+      const list = byUid.get(uid)
+      if (list) list.push(comp)
+      else byUid.set(uid, [comp])
     }
-    if (!vevent.getFirstPropertyValue('dtstart')) {
-      skipped.push({
-        reason: 'missing DTSTART',
-        summary: typeof summary === 'string' ? summary : undefined
-      })
-      continue
-    }
-    const list = byUid.get(uid)
-    if (list) list.push(vevent)
-    else byUid.set(uid, [vevent])
+  }
+
+  // Components this app has no view for (a VJOURNAL, a VFREEBUSY) are not
+  // silently ignored: an import that leaves part of the file behind while
+  // calling itself a success is a quiet data loss (#339).
+  for (const other of root.getAllSubcomponents()) {
+    if (other.name === 'vevent' || other.name === 'vtodo' || other.name === 'vtimezone') continue
+    const summary = other.getFirstPropertyValue('summary')
+    skipped.push({
+      reason: `unsupported component: ${other.name.toUpperCase()}`,
+      summary: typeof summary === 'string' ? summary : undefined
+    })
   }
 
   const objects: CalendarObject[] = []
-  for (const [uid, vevents] of byUid) {
+  for (const [uid, components] of byUid) {
     const out = new ICAL.Component('vcalendar')
     out.updatePropertyWithValue('version', '2.0')
     out.updatePropertyWithValue('prodid', PRODID)
     const needed = new Set<string>()
-    for (const vevent of vevents) for (const id of tzidsUsedBy(vevent)) needed.add(id)
+    for (const comp of components) for (const id of tzidsUsedBy(comp)) needed.add(id)
     for (const id of needed) {
       const vtz = timezones.get(id)
       if (vtz) out.addSubcomponent(cloneComponent(vtz))
     }
     // Master first, overrides after: readable, and it matches what every
     // other client writes.
-    const masters = vevents.filter((v) => !v.getFirstPropertyValue('recurrence-id'))
-    const overrides = vevents.filter((v) => v.getFirstPropertyValue('recurrence-id'))
-    for (const vevent of [...masters, ...overrides]) out.addSubcomponent(cloneComponent(vevent))
+    const masters = components.filter((v) => !v.getFirstPropertyValue('recurrence-id'))
+    const overrides = components.filter((v) => v.getFirstPropertyValue('recurrence-id'))
+    for (const comp of [...masters, ...overrides]) out.addSubcomponent(cloneComponent(comp))
     objects.push({ uid, ics: out.toString() })
   }
 

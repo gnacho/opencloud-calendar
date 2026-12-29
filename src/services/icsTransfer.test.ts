@@ -244,6 +244,58 @@ describe('splitCalendarObjects', () => {
     expect(objects).toEqual([])
     expect(skipped).toEqual([])
   })
+
+  it('imports a VTODO as its own object and does not require a start date', () => {
+    // #339: the app models tasks and reads VTODO from the same collections,
+    // so an import has to carry them. A task without a date is still a task.
+    const ics = vcalendar(
+      'BEGIN:VTODO',
+      'UID:task-1',
+      'DTSTAMP:20260101T000000Z',
+      'SUMMARY:a task with no date',
+      'END:VTODO'
+    )
+    const { objects, skipped } = splitCalendarObjects(ics)
+    expect(objects.map((o) => o.uid)).toEqual(['task-1'])
+    expect(objects[0].ics).toContain('BEGIN:VTODO')
+    expect(objects[0].ics).toContain('UID:task-1')
+    expect(skipped).toEqual([])
+  })
+
+  it('keeps a task through an export and import round trip', () => {
+    const source = vcalendar(
+      ...vevent('a'),
+      'BEGIN:VTODO',
+      'UID:task-1',
+      'DTSTAMP:20260101T000000Z',
+      'SUMMARY:a task',
+      'END:VTODO'
+    )
+    const { objects } = splitCalendarObjects(source)
+    const out = joinCalendarObjects(objects.map((o) => o.ics))
+    expect(out).toContain('BEGIN:VTODO')
+    expect(out).toContain('UID:task-1')
+  })
+
+  it('takes a task with no UID as missing UID, like an event', () => {
+    const ics = vcalendar('BEGIN:VTODO', 'DTSTAMP:20260101T000000Z', 'SUMMARY:no uid', 'END:VTODO')
+    const { objects, skipped } = splitCalendarObjects(ics)
+    expect(objects).toEqual([])
+    expect(skipped).toEqual([{ reason: 'missing UID', summary: 'no uid' }])
+  })
+
+  it('reports a component it has no view for instead of dropping it', () => {
+    const ics = vcalendar(
+      'BEGIN:VJOURNAL',
+      'UID:j-1',
+      'DTSTAMP:20260101T000000Z',
+      'SUMMARY:diario',
+      'END:VJOURNAL'
+    )
+    const { objects, skipped } = splitCalendarObjects(ics)
+    expect(objects).toEqual([])
+    expect(skipped).toEqual([{ reason: 'unsupported component: VJOURNAL', summary: 'diario' }])
+  })
 })
 
 describe('joinCalendarObjects', () => {
