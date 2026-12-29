@@ -27,7 +27,8 @@ export default defineWebApplication({
     const appInfo = {
       id: APP_ID,
       name: $gettext('Calendar'),
-      icon: 'calendar'
+      icon: 'calendar',
+      color: '#2563EB'
     }
 
     const routes = [
@@ -76,6 +77,7 @@ export default defineWebApplication({
           id: `app.${appInfo.id}.menuItem`,
           type: 'appMenuItem',
           label: () => $gettext('Calendar'),
+          color: appInfo.color,
           icon: appInfo.icon,
           path: urlJoin(appInfo.id)
         }
