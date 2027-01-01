@@ -45,6 +45,8 @@ describe('newEventHref', () => {
     'keeps %s inside the collection',
     (name) => {
       const url = new URL(newEventHref(cal, name))
+      // What this app writes it has to be able to read back.
+      expect(resolveHref(url.href, cal, cal)).toBe(url.href)
       expect(url.href.startsWith(cal)).toBe(true)
       expect(url.search).toBe('')
       expect(url.hash).toBe('')
@@ -1428,5 +1430,18 @@ describe('CalDavClient - event search', () => {
   it('refuses to search another origin', async () => {
     await expect(client().searchEvents('https://evil.example/c/', 'x')).rejects.toThrow(/refused/)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('the user name in the Basic header', () => {
+  it('can have characters outside Latin-1', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new CalDavClient('https://cloud.example', 'u1', 'Łukasz', 'tok')
+    await client.putCalendarObject('https://cloud.example/caldav/u1/personal/', 'a', 'x')
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    const header = new Headers(init.headers).get('Authorization')
+    expect(header).toBe(`Basic ${Buffer.from('Łukasz:tok').toString('base64')}`)
+    vi.unstubAllGlobals()
   })
 })

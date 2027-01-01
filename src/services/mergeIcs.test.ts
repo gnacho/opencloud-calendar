@@ -409,3 +409,21 @@ describe('mergeIcs', () => {
     }
   })
 })
+
+describe('mergeIcs - an event stored with DURATION', () => {
+  it('does not leave DURATION next to DTEND', () => {
+    const stored = ics(
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:d',
+      'DTSTART:20260105T100000Z',
+      'DURATION:PT1H',
+      'END:VEVENT',
+      'END:VCALENDAR'
+    )
+    const merged = mergeIcs(stored, baseEvent({ uid: 'd' }))
+    expect(merged).toContain('DTEND')
+    expect(merged).not.toContain('DURATION')
+  })
+})

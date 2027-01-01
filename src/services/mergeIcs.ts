@@ -63,6 +63,9 @@ export function mergeIcs(
     setDateProperty(vevent, 'dtend', ICAL.Time.fromJSDate(event.end, true))
   }
 
+  // The end is written as DTEND, and an event must not have both (RFC 5545 §3.6.1).
+  vevent.removeProperty('duration')
+
   // Optional fields: a missing value in the model means the property must go.
   const color = safeColor(event.color)
   const rrule = safeRrule(event.rrule)
