@@ -135,7 +135,12 @@ export function mergeTaskIcs(
   if (task.description) vtodo.updatePropertyWithValue('description', task.description)
   else vtodo.removeProperty('description')
 
-  if (task.due) {
+  // This app shows and edits the day only. While it stays the same the stored
+  // value does too, or any edit would take the time off a task due at 18:00.
+  const stored = vtodo.getFirstPropertyValue('due') as ICAL.Time | null
+  if (task.due && stored && localDateStamp(stored.toJSDate()) === localDateStamp(task.due)) {
+    // Nothing to write.
+  } else if (task.due) {
     setDateProperty(vtodo, 'due', ICAL.Time.fromDateString(localDateStamp(task.due)))
   } else {
     vtodo.removeProperty('due')

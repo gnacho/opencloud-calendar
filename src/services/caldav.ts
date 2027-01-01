@@ -301,7 +301,8 @@ export class CalDavClient {
    * Export has to take the stored body rather than rebuild it from
    * CalendarEvent, which models a fraction of what an event can carry: an
    * export that dropped alarms, attendees or X- properties would not be a
-   * backup.
+   * backup. For the same reason the query names no component: tasks live in the
+   * same collections.
    */
   async fetchCalendarObjects(calendarHref: string, signal?: AbortSignal): Promise<string[]> {
     const body = `<?xml version="1.0" encoding="utf-8"?>
@@ -310,9 +311,7 @@ export class CalDavClient {
     <calendar-data/>
   </d:prop>
   <filter>
-    <comp-filter name="VCALENDAR">
-      <comp-filter name="VEVENT"/>
-    </comp-filter>
+    <comp-filter name="VCALENDAR"/>
   </filter>
 </calendar-query>`
     const res = await this.request(

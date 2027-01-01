@@ -546,3 +546,40 @@ describe('task round-trip', () => {
     expect(again[0].percentComplete).toBe(parsed[0].percentComplete)
   })
 })
+
+describe('the due time of a task written by another app', () => {
+  const stored = (due: string) =>
+    ics(
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:x',
+      'BEGIN:VTODO',
+      'UID:task-1',
+      'DTSTAMP:20260101T000000Z',
+      'DTSTART:20260105T080000Z',
+      due,
+      'SUMMARY:Write report',
+      'END:VTODO',
+      'END:VCALENDAR'
+    )
+  const dueLine = (out: string) => out.split('\r\n').find((l) => l.startsWith('DUE'))
+
+  it('stays when the day does not change', () => {
+    // 23:30 UTC is already the 6th in Berlin, which is the day the dialog shows.
+    const raw = stored('DUE:20260105T233000Z')
+    const [task] = parseTasks(raw, href)
+    expect(dueLine(mergeTaskIcs(raw, { ...task, status: 'COMPLETED' }))).toBe(
+      'DUE:20260105T233000Z'
+    )
+    expect(dueLine(mergeTaskIcs(raw, { ...task, due: new Date(2026, 0, 6) }))).toBe(
+      'DUE:20260105T233000Z'
+    )
+  })
+
+  it('gives way to a day the user picks', () => {
+    const raw = stored('DUE:20260105T170000Z')
+    expect(dueLine(mergeTaskIcs(raw, baseTask({ due: new Date(2026, 0, 8) })))).toBe(
+      'DUE;VALUE=DATE:20260108'
+    )
+  })
+})

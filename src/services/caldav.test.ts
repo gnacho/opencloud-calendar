@@ -1379,6 +1379,9 @@ describe('CalDavClient - ICS transfer', () => {
     expect(String(url)).toBe(`${home}personal/`)
     expect(String(init.body)).toContain('<calendar-data/>')
     expect(String(init.body)).not.toContain('time-range')
+    // No component either: a calendar can hold tasks, and a file without them
+    // is not the whole calendar.
+    expect(String(init.body)).not.toMatch(/name="V(EVENT|TODO)"/)
   })
 
   it('refuses to export from another origin', async () => {
