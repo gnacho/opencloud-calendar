@@ -85,6 +85,19 @@ describe('reading a property with the regex the calendar listing still uses', ()
     expect(xmlText('<d:href>\n  /dav/alice/\n</d:href>', 'href')).toBe('/dav/alice/')
   })
 
+  it('reads the characters XML has to escape', () => {
+    // A name shown as it was escaped is also saved that way, and gains another
+    // "amp;" each time the calendar is renamed.
+    const name = (escaped: string) =>
+      xmlText(`<d:displayname>${escaped}</d:displayname>`, 'displayname')
+
+    expect(name('Casa &amp; Trabajo')).toBe('Casa & Trabajo')
+    expect(name('&lt;b&gt; &quot;x&quot; &apos;y&apos;')).toBe('<b> "x" \'y\'')
+    expect(name('Caf&#233; &#x1F4C5;')).toBe('Café 📅')
+    expect(name('&amp;lt;')).toBe('&lt;')
+    expect(name('a &unknown; b')).toBe('a &unknown; b')
+  })
+
   it('says nothing for a property the response does not carry', () => {
     expect(xmlText('<d:href>/dav/alice/</d:href>', 'getctag')).toBe('')
   })

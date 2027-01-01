@@ -25,8 +25,19 @@ export function getTagText(el: Element, localName: string): string {
   return found?.textContent?.trim() ?? ''
 }
 
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+
+// One pass, so that an escaped "&amp;lt;" comes out as "&lt;" and not as "<".
+function decodeXml(text: string): string {
+  return text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (whole, hex, dec, name) => {
+    if (name) return XML_ENTITIES[name] ?? whole
+    const code = hex ? parseInt(hex, 16) : Number(dec)
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole
+  })
+}
+
 // Legacy regex helper (still used for PROPFIND calendar listing)
 export function xmlText(xml: string, tag: string): string {
   const m = xml.match(new RegExp(`<[^>]*:?${tag}[^>]*>([\\s\\S]*?)<\\/[^>]*:?${tag}>`, 'i'))
-  return m ? m[1].trim() : ''
+  return m ? decodeXml(m[1].trim()) : ''
 }
