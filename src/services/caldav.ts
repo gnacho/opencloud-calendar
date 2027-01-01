@@ -77,6 +77,16 @@ function supportedComponents(block: string): { events: boolean; tasks: boolean }
   return { events: names.includes('VEVENT'), tasks: names.includes('VTODO') }
 }
 
+/** A response the server answered with an error status. */
+class CalDavError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message)
+  }
+}
+
 export class CalDavClient {
   private baseUrl: string
   private origin: string
@@ -112,7 +122,7 @@ export class CalDavClient {
     // `new Response('x', { status: 207 }).ok === true`). Kept as documentation
     // of what a multistatus is, not as a branch anything can exercise.
     if (!res.ok && res.status !== 207) {
-      throw new Error(`CalDAV ${method} ${url} → ${res.status} ${res.statusText}`)
+      throw new CalDavError(`CalDAV ${method} ${url} → ${res.status} ${res.statusText}`, res.status)
     }
     return res
   }
@@ -439,28 +449,30 @@ export class CalDavClient {
     return unquoteEtag(res.headers.get('ETag'))
   }
 
+  // The stored body and its etag, or null when the server says it is not there.
+  // Any other failure is thrown: the object may well exist, and rebuilding it
+  // from the fields this app models would erase the rest.
+  private async readExisting(href: string): Promise<{ body: string; etag: string | null } | null> {
+    try {
+      const got = await this.request('GET', href)
+      return { body: await got.text(), etag: got.headers.get('ETag') }
+    } catch (e) {
+      if (e instanceof CalDavError && (e.status === 404 || e.status === 410)) return null
+      throw e
+    }
+  }
+
   // Edit an existing object: GET + merge + PUT, so properties this app does
   // not model (VALARM, ATTENDEE, X-*, …) survive. `sourceHref` differs from
   // event.calendarHref when the event moves to another calendar: the body is
   // read from the old location and written to the new one.
   async updateEvent(sourceHref: string, event: CalendarEvent): Promise<string | undefined> {
-    let existing: string | undefined
-    let etag: string | null = null
-    try {
-      const got = await this.request('GET', sourceHref)
-      etag = got.headers.get('ETag')
-      existing = await got.text()
-    } catch {
-      // Nothing readable to merge with (moved or deleted elsewhere): create.
-      existing = undefined
-    }
-    const body = existing === undefined ? buildIcs(event) : mergeIcs(existing, event)
-    const res = await this.request(
-      'PUT',
-      event.calendarHref,
-      body,
-      conditionalWrite(sourceHref === event.calendarHref ? etag : null)
-    )
+    const existing = await this.readExisting(sourceHref)
+    const body = existing ? mergeIcs(existing.body, event) : buildIcs(event)
+    let headers: Record<string, string> = {}
+    if (!existing) headers = { 'If-None-Match': '*' }
+    else if (sourceHref === event.calendarHref) headers = conditionalWrite(existing.etag)
+    const res = await this.request('PUT', event.calendarHref, body, headers)
     return unquoteEtag(res.headers.get('ETag'))
   }
 
@@ -474,18 +486,14 @@ export class CalDavClient {
   // Edit a task: GET + merge + PUT, so VALARM, X-* and any other property this
   // app does not model survive, exactly like updateEvent for events.
   async updateTask(task: CalendarTask): Promise<string | undefined> {
-    let existing: string | undefined
-    let etag: string | null = null
-    try {
-      const got = await this.request('GET', task.calendarHref)
-      etag = got.headers.get('ETag')
-      existing = await got.text()
-    } catch {
-      // Nothing readable to merge with: create.
-      existing = undefined
-    }
-    const body = existing === undefined ? buildTaskIcs(task) : mergeTaskIcs(existing, task)
-    const res = await this.request('PUT', task.calendarHref, body, conditionalWrite(etag))
+    const existing = await this.readExisting(task.calendarHref)
+    const body = existing ? mergeTaskIcs(existing.body, task) : buildTaskIcs(task)
+    const res = await this.request(
+      'PUT',
+      task.calendarHref,
+      body,
+      existing ? conditionalWrite(existing.etag) : { 'If-None-Match': '*' }
+    )
     return unquoteEtag(res.headers.get('ETag'))
   }
 
@@ -722,15 +730,31 @@ export class CalDavClient {
       await this.request(
         'PUT',
         href,
-        patchSeriesIcs(icsText, event.seriesUid ?? event.uid, fields, event.start),
+        patchSeriesIcs(
+          icsText,
+          event.seriesUid ?? event.uid,
+          fields,
+          event.recurrenceId ?? event.start
+        ),
         conditionalWrite(etag)
       )
       return
     }
-    await this.request('PUT', href, split.truncated, conditionalWrite(etag))
-    await this.request('PUT', newEventHref(collectionOf(href), newUid), split.created, {
-      'If-None-Match': '*'
-    })
+    // The new object goes first: with the cut done and this write refused, the
+    // events after the cut would be in neither object.
+    const newHref = newEventHref(collectionOf(href), newUid)
+    await this.request('PUT', newHref, split.created, { 'If-None-Match': '*' })
+    try {
+      await this.request('PUT', href, split.truncated, conditionalWrite(etag))
+    } catch (e) {
+      // Taken back only when the server refused the cut. A 5xx or a lost
+      // connection may hide a cut that did land, and then the new object is the
+      // only one holding those events: a visible duplicate is the safer answer.
+      if (e instanceof CalDavError && e.status < 500) {
+        await this.request('DELETE', newHref).catch(() => undefined)
+      }
+      throw e
+    }
   }
 
   // "This and following": truncate the series before the occurrence, or delete

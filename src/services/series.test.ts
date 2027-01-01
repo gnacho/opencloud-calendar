@@ -1699,7 +1699,7 @@ describe('CalDavClient conditional writes', () => {
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
   })
 
-  it('"this and following" writes the truncated object and a new one', async () => {
+  it('"this and following" writes the new object before truncating the old one', async () => {
     const calls: { method: string; url: string; headers: Record<string, string>; body?: string }[] =
       []
     vi.stubGlobal(
@@ -1740,11 +1740,96 @@ describe('CalDavClient conditional writes', () => {
     )
     const puts = calls.filter((c) => c.method === 'PUT')
     expect(puts).toHaveLength(2)
-    expect(puts[0].url).toBe(href)
-    expect(puts[0].headers['If-Match']).toBe('"v1"')
     // The new object goes in the collection, not inside the series resource.
-    expect(puts[1].url).toBe('https://cloud.example/caldav/u/cal/new-uid.ics')
-    expect(puts[1].headers['If-None-Match']).toBe('*')
+    expect(puts[0].url).toBe('https://cloud.example/caldav/u/cal/new-uid.ics')
+    expect(puts[0].headers['If-None-Match']).toBe('*')
+    expect(puts[1].url).toBe(href)
+    expect(puts[1].headers['If-Match']).toBe('"v1"')
+  })
+
+  it('"this and following" on the first event moves the whole series', async () => {
+    const written: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit = {}) => {
+        if (init.method === 'PUT') written.push(String(init.body))
+        return new Response(init.method === 'PUT' ? null : SERIES, {
+          status: init.method === 'PUT' ? 204 : 200,
+          headers: { ETag: '"v1"' }
+        })
+      })
+    )
+    const slot = parseEvents(SERIES, href)[0].start
+    // The event as it arrives from the dialog: already at its new time.
+    const start = new Date(slot.getTime() + 2 * 3_600_000)
+    const fields = { title: 'x', allDay: false, start, end: new Date(start.getTime() + 3_600_000) }
+    await new CalDavClient('https://cloud.example', 'u', 'u', 't').updateSeriesFrom(
+      href,
+      { ...fields, uid: 's1_1', seriesUid: 's1', calendarHref: href, recurrenceId: slot },
+      fields,
+      'new-uid'
+    )
+    expect(written).toHaveLength(1)
+    expect(parseEvents(written[0], href)[0].start).toEqual(start)
+  })
+
+  /** Splits SERIES at its fourth event; `answer` decides what each PUT gets. */
+  async function splitAnswering(answer: (url: string) => Response) {
+    const calls: { method: string; url: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        const method = init.method ?? 'GET'
+        calls.push({ method, url })
+        if (method === 'GET')
+          return new Response(SERIES, { status: 200, headers: { ETag: '"v1"' } })
+        if (method === 'PUT') return answer(url)
+        return new Response(null, { status: 204 })
+      })
+    )
+    const start = new Date('2026-01-26T09:00:00Z')
+    const end = new Date('2026-01-26T10:00:00Z')
+    const event = { uid: 's1_4', seriesUid: 's1', title: 'x', allDay: false, start, end }
+    const error = await new CalDavClient('https://cloud.example', 'u', 'u', 't')
+      .updateSeriesFrom(
+        href,
+        { ...event, calendarHref: href, recurrenceId: start },
+        { title: 'x', allDay: false, start, end },
+        'new-uid'
+      )
+      .then(
+        () => undefined,
+        (e: Error) => e
+      )
+    return { error, calls: calls.map((c) => `${c.method} ${c.url.split('/').pop()}`) }
+  }
+  const original = href.split('/').pop()
+
+  it('"this and following" leaves the series whole when the new object is refused', async () => {
+    const { error, calls } = await splitAnswering(() => new Response('no', { status: 502 }))
+
+    expect(error?.message).toContain('502')
+    expect(calls).toEqual([`GET ${original}`, 'PUT new-uid.ics'])
+  })
+
+  it('"this and following" takes the new object back when the cut is refused', async () => {
+    const { error, calls } = await splitAnswering(
+      (url) => new Response(null, { status: url === href ? 412 : 201 })
+    )
+
+    expect(error?.message).toContain('412')
+    expect(calls.at(-1)).toBe('DELETE new-uid.ics')
+  })
+
+  it('"this and following" keeps the new object when the cut may have landed', async () => {
+    // A gateway error does not say whether the server applied the cut. Deleting
+    // the new object then could delete the only copy of the events after it.
+    const { error, calls } = await splitAnswering(
+      (url) => new Response(null, { status: url === href ? 504 : 201 })
+    )
+
+    expect(error?.message).toContain('504')
+    expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false)
   })
 
   it('"this and following" on the first event just moves the series', async () => {
@@ -2065,10 +2150,10 @@ describe('what the client tells the series writers', () => {
     await client().updateSeriesFrom(HREF, occurrence(), fields, 'new-1')
 
     expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'PUT'])
-    expect(calls[1].url).toBe(HREF)
-    expect(calls[1].headers['If-Match']).toBe('"v1"')
-    expect(calls[2].url).toBe('https://cloud.example/caldav/u/personal/new-1.ics')
-    expect(calls[2].headers['If-None-Match']).toBe('*')
+    expect(calls[1].url).toBe('https://cloud.example/caldav/u/personal/new-1.ics')
+    expect(calls[1].headers['If-None-Match']).toBe('*')
+    expect(calls[2].url).toBe(HREF)
+    expect(calls[2].headers['If-Match']).toBe('"v1"')
   })
 
   it('edits the series in place when the cut falls on its first occurrence', async () => {

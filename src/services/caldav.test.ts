@@ -1087,6 +1087,48 @@ describe('editing an object the server already holds', () => {
     expect(etag).toBe('v2')
   })
 
+  it('does not rebuild an event it could not read', async () => {
+    // Only "not there" means there is nothing to merge with. Any other failure
+    // leaves an object on the server that a rebuild would strip.
+    serverHolding('bad gateway', 502)
+
+    await expect(
+      client().updateEvent(`${home}personal/uid-1.ics`, event(`${home}personal/uid-1.ics`))
+    ).rejects.toThrow('502')
+    expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['GET'])
+  })
+
+  it('does not rebuild an event when the request never reached the server', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await expect(
+      client().updateEvent(`${home}personal/uid-1.ics`, event(`${home}work/uid-1.ics`))
+    ).rejects.toThrow('Failed to fetch')
+    expect(fetchMock.mock.calls).toHaveLength(1)
+  })
+
+  it('does not rebuild a task it could not read', async () => {
+    serverHolding('bad gateway', 502)
+
+    await expect(
+      client().updateTask({
+        uid: 'task-1',
+        title: 'New task',
+        status: 'NEEDS-ACTION' as const,
+        percentComplete: 0,
+        calendarHref: `${home}personal/task-1.ics`
+      })
+    ).rejects.toThrow('502')
+    expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['GET'])
+  })
+
+  it('recreates only while the name is still free', async () => {
+    serverHolding('gone', 410)
+    await client().updateEvent(`${home}personal/uid-1.ics`, event(`${home}personal/uid-1.ics`))
+
+    expect(headersOf(1)['If-None-Match']).toBe('*')
+  })
+
   it('merges an edited task the same way', async () => {
     serverHolding(STORED_TASK)
     await client().updateTask({
