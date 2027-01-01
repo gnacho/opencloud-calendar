@@ -1747,6 +1747,32 @@ describe('CalDavClient conditional writes', () => {
     expect(puts[1].headers['If-Match']).toBe('"v1"')
   })
 
+  it('"this and following" on the first event moves the whole series', async () => {
+    const written: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit = {}) => {
+        if (init.method === 'PUT') written.push(String(init.body))
+        return new Response(init.method === 'PUT' ? null : SERIES, {
+          status: init.method === 'PUT' ? 204 : 200,
+          headers: { ETag: '"v1"' }
+        })
+      })
+    )
+    const slot = parseEvents(SERIES, href)[0].start
+    // The event as it arrives from the dialog: already at its new time.
+    const start = new Date(slot.getTime() + 2 * 3_600_000)
+    const fields = { title: 'x', allDay: false, start, end: new Date(start.getTime() + 3_600_000) }
+    await new CalDavClient('https://cloud.example', 'u', 'u', 't').updateSeriesFrom(
+      href,
+      { ...fields, uid: 's1_1', seriesUid: 's1', calendarHref: href, recurrenceId: slot },
+      fields,
+      'new-uid'
+    )
+    expect(written).toHaveLength(1)
+    expect(parseEvents(written[0], href)[0].start).toEqual(start)
+  })
+
   /** Splits SERIES at its fourth event; `answer` decides what each PUT gets. */
   async function splitAnswering(answer: (url: string) => Response) {
     const calls: { method: string; url: string }[] = []

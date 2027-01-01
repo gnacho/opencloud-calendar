@@ -730,7 +730,12 @@ export class CalDavClient {
       await this.request(
         'PUT',
         href,
-        patchSeriesIcs(icsText, event.seriesUid ?? event.uid, fields, event.start),
+        patchSeriesIcs(
+          icsText,
+          event.seriesUid ?? event.uid,
+          fields,
+          event.recurrenceId ?? event.start
+        ),
         conditionalWrite(etag)
       )
       return
