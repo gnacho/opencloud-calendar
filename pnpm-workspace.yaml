@@ -29,5 +29,5 @@ overrides:
   # <=14.0.5), which its own author marks deprecated for exactly this. Neither
   # reaches the browser - glob arrives through the string-extraction CLI of
   # vue3-gettext, not its runtime - and `dist/` is byte-identical with them in.
-  minimatch: ^11.0.8
+  minimatch: ^11.0.25
   glob: ^14.0.6
