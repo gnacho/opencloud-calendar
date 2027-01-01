@@ -1453,6 +1453,20 @@ describe('editing one occurrence of a series', () => {
       ['o2', 10, 11, 30]
     ])
   })
+
+  it('reads the range again once the repetition is removed', async () => {
+    // One event is left on the server, and shifting the list in place would go
+    // on showing all of them.
+    const c = await withSeries()
+    const shown = c.events.value
+    await c.loadEvents(new Date(2026, 7, 1), new Date(2026, 7, 31))
+    c.events.value = shown
+    patchRecurringEvent.mockResolvedValue('"patched"')
+
+    await c.updateEvent({ ...dragged(), rrule: '' })
+
+    expect(c.events.value.some((e) => e.uid === 'o2')).toBe(false)
+  })
 })
 
 describe('deleting part of a series', () => {

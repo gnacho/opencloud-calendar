@@ -11,16 +11,25 @@ import {
   localDateStamp,
   setDateProperty
 } from './vevent'
+import { moveRule, samePattern, shiftTime, shiftWithSeries, slotAt, wallDelta } from './seriesShift'
 
-/** Shift a date or date-time by `ms`, keeping its zone and DATE-ness. */
-function shiftTime(t: ICAL.Time, ms: number): ICAL.Time {
-  const c = t.clone()
-  if (t.isDate) {
-    c.adjust(Math.round(ms / 86_400_000), 0, 0, 0)
-  } else {
-    c.adjust(0, 0, 0, Math.round(ms / 1000))
+/** An independent copy of a VEVENT, to edit without touching the original. */
+function copyOf(vevent: ICAL.Component): ICAL.Component {
+  return ICAL.Component.fromString(vevent.toString())
+}
+
+/** Drop from a VEVENT what makes it repeat. */
+function removeRecurrence(vevent: ICAL.Component): void {
+  for (const name of ['rrule', 'exrule', 'rdate', 'exdate']) vevent.removeAllProperties(name)
+}
+
+/** Shift every date listed in the EXDATEs or RDATEs of a series. */
+function shiftListed(vevent: ICAL.Component, name: string, ms: number, start: ICAL.Time): void {
+  for (const prop of vevent.getAllProperties(name)) {
+    // An RDATE may also hold periods, which this app does not draw.
+    if (prop.type === 'period') continue
+    prop.setValues(prop.getValues().map((v: ICAL.Time) => shiftWithSeries(v, ms, start)))
   }
-  return c
 }
 
 /** Title, description and location: the fields this app owns on a VEVENT. */
@@ -44,11 +53,8 @@ function applyAbsoluteTimes(
 ): void {
   const zone = fields.allDay ? '' : userTimeZone()
   const usesZone = zone !== '' && zone !== 'UTC'
-  // Removing DURATION is a measured equivalent (#218): both callers hand this a
-  // VEVENT they just created, so there is never one to remove. Kept because
-  // DTEND and DURATION are mutually exclusive (RFC 5545 section 3.6.1) and this
-  // function writes DTEND: the day it is pointed at an existing VEVENT, the
-  // guarantee has to already be here.
+  // The VEVENT is a copy of a stored one, which may have stated its length as a
+  // DURATION. That and DTEND are mutually exclusive (RFC 5545 section 3.6.1).
   vevent.removeProperty('duration')
   if (fields.allDay) {
     setDateProperty(vevent, 'dtstart', ICAL.Time.fromDateString(localDateStamp(fields.start)))
@@ -132,7 +138,7 @@ export function patchSeriesIcs(
   const masterStart = startProp?.getFirstValue() as ICAL.Time | undefined
   if (startProp && masterStart) {
     const from = originalStart ?? masterStart.toJSDate()
-    const delta = fields.start.getTime() - from.getTime()
+    const delta = wallDelta(masterStart, from, fields.start)
     const duration = fields.end.getTime() - fields.start.getTime()
     const masterEnd = new ICAL.Event(vevent).endDate
     // The fallback is a measured equivalent (#218): with a DTSTART in hand -
@@ -148,7 +154,8 @@ export function patchSeriesIcs(
       // Switching between all-day and timed: rewrite both dates, as a single
       // event edit does. EXDATEs of the old kind can no longer match, so they
       // go with it.
-      const newStart = new Date(masterStart.toJSDate().getTime() + delta)
+      const local = ICAL.Time.fromJSDate(masterStart.toJSDate(), false)
+      const newStart = shiftTime(local, wallDelta(local, from, fields.start)).toJSDate()
       const newEnd = new Date(newStart.getTime() + duration)
       const zone = fields.allDay ? '' : userTimeZone()
       const usesZone = zone !== '' && zone !== 'UTC'
@@ -191,26 +198,37 @@ export function patchSeriesIcs(
         setDateProperty(vevent, 'dtend', shiftTime(newStart, duration), tzidOf(startProp))
       }
       if (delta !== 0) {
-        for (const ex of vevent.getAllProperties('exdate')) {
-          ex.setValues(ex.getValues().map((v: ICAL.Time) => shiftTime(v, delta)))
-        }
+        shiftListed(vevent, 'exdate', delta, masterStart)
+        shiftListed(vevent, 'rdate', delta, masterStart)
         for (const override of comp.getAllSubcomponents('vevent')) {
           const rid = override.getFirstProperty('recurrence-id')
           if (
             rid &&
             override.getFirstPropertyValue('uid') === vevent.getFirstPropertyValue('uid')
           ) {
-            rid.setValue(shiftTime(rid.getFirstValue() as ICAL.Time, delta))
+            rid.setValue(shiftWithSeries(rid.getFirstValue() as ICAL.Time, delta, masterStart))
           }
         }
       }
     }
   }
 
-  if (fields.rrule) {
-    vevent.updatePropertyWithValue('rrule', ICAL.Recur.fromString(fields.rrule))
-  } else if (fields.rrule === '') {
-    vevent.removeProperty('rrule')
+  const stored = vevent.getFirstPropertyValue('rrule') as ICAL.Recur | null
+  if (fields.rrule === '') {
+    // One event is left. Listed dates and edited occurrences would go on
+    // showing as events of their own.
+    removeRecurrence(vevent)
+    const uid = vevent.getFirstPropertyValue('uid')
+    for (const other of comp.getAllSubcomponents('vevent')) {
+      if (other !== vevent && other.getFirstPropertyValue('uid') === uid) {
+        comp.removeSubcomponent(other)
+      }
+    }
+  } else if (fields.rrule || stored) {
+    const rule = fields.rrule ? ICAL.Recur.fromString(fields.rrule) : stored!.clone()
+    const newStart = vevent.getFirstPropertyValue('dtstart') as ICAL.Time | null
+    if (stored && masterStart && newStart) moveRule(rule, stored, masterStart, newStart)
+    vevent.updatePropertyWithValue('rrule', rule)
   }
   if (vevent.getFirstProperty('last-modified')) {
     vevent.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
@@ -287,7 +305,7 @@ export function truncateSeriesIcs(
     const recur = rrule.getFirstValue() as ICAL.Recur
     recur.count = null
     recur.until = allDay
-      ? ICAL.Time.fromDateString(localDateStamp(new Date(cutoff.getTime() - 86_400_000)))
+      ? shiftTime(ICAL.Time.fromDateString(localDateStamp(cutoff)), -86_400_000)
       : ICAL.Time.fromJSDate(new Date(cutoff.getTime() - 1000), true)
     vevent.updatePropertyWithValue('rrule', recur)
   }
@@ -334,8 +352,9 @@ export function truncateSeriesIcs(
 /**
  * Write an edit that applies to one event of a series only, as an override
  * VEVENT keyed by the event's RECURRENCE-ID (its slot in the rule, not where
- * it is currently displayed). The series master is left untouched, and an
- * override that already existed for that slot is replaced.
+ * it is currently displayed). The series master is left untouched. The override
+ * starts as a copy of the one that slot already had, or of the master, so the
+ * alarms, attendees and anything else this app does not edit stay on the event.
  */
 export function overrideInstanceIcs(
   existingIcs: string,
@@ -349,6 +368,7 @@ export function overrideInstanceIcs(
   const masterStart = master.getFirstProperty('dtstart')
   const uid = master.getFirstPropertyValue('uid') as string
 
+  let base = master
   for (const override of comp.getAllSubcomponents('vevent')) {
     const rid = override.getFirstPropertyValue('recurrence-id') as ICAL.Time | null
     if (!rid || override === master) continue
@@ -360,24 +380,23 @@ export function overrideInstanceIcs(
     const same = rid.isDate
       ? localDateStamp(rid.toJSDate()) === localDateStamp(recurrenceId)
       : rid.toJSDate().getTime() === recurrenceId.getTime()
-    if (same) comp.removeSubcomponent(override)
+    if (same) {
+      base = override
+      comp.removeSubcomponent(override)
+    }
   }
 
-  const override = new ICAL.Component('vevent')
+  const override = copyOf(base)
+  removeRecurrence(override)
+  override.removeAllProperties('recurrence-id')
   override.updatePropertyWithValue('uid', uid)
   applyEditableFields(override, fields)
   applyAbsoluteTimes(comp, override, fields)
 
   const tzid = tzidOf(masterStart)
   const ridProp = new ICAL.Property('recurrence-id')
-  if (masterStart?.getFirstValue() && (masterStart.getFirstValue() as ICAL.Time).isDate) {
-    ridProp.setValue(ICAL.Time.fromDateString(localDateStamp(recurrenceId)))
-  } else if (tzid) {
-    ridProp.setValue(floatingTime(localCompact(tzid, recurrenceId.getTime())))
-    ridProp.setParameter('tzid', tzid)
-  } else {
-    ridProp.setValue(ICAL.Time.fromJSDate(recurrenceId, true))
-  }
+  ridProp.setValue(slotAt(masterStart, recurrenceId))
+  if (tzid) ridProp.setParameter('tzid', tzid)
   override.addProperty(ridProp)
   comp.addSubcomponent(override)
   return comp.toString()
@@ -430,7 +449,7 @@ export function splitSeriesIcs(
   // The offset applied to the remaining series is the event's new start minus
   // its slot in the rule, so a rule that already had that event moved keeps
   // matching.
-  const delta = fields.start.getTime() - cutoff.getTime()
+  const delta = wallDelta(masterStart, cutoff, fields.start)
   const duration = fields.end.getTime() - fields.start.getTime()
 
   const created = new ICAL.Component(['vcalendar', [], []])
@@ -441,21 +460,20 @@ export function splitSeriesIcs(
   )
   for (const tz of comp.getAllSubcomponents('vtimezone')) created.addSubcomponent(tz)
 
-  const next = new ICAL.Component('vevent')
+  // A copy of the master, so what this app does not edit goes on applying to
+  // the events after the cut. The listed dates are added back below.
+  const next = copyOf(master)
+  for (const name of ['rrule', 'rdate', 'exdate', 'duration']) next.removeAllProperties(name)
   next.updatePropertyWithValue('uid', newUid)
   applyEditableFields(next, fields)
+  const tzid = tzidOf(startProp)
+  const slot = slotAt(startProp, cutoff)
   if (fields.allDay !== masterStart.isDate) {
     applyAbsoluteTimes(created, next, fields)
   } else {
     // The new series starts at the event being edited (its slot plus the
     // offset), not at the old master's date: the events before the cut stay
     // in the original object.
-    const tzid = tzidOf(startProp)
-    const slot = masterStart.isDate
-      ? ICAL.Time.fromDateString(localDateStamp(cutoff))
-      : tzid
-        ? floatingTime(localCompact(tzid, cutoff.getTime()))
-        : ICAL.Time.fromJSDate(cutoff, true)
     const newStart = shiftTime(slot, delta)
     setDateProperty(next, 'dtstart', newStart, tzid)
     // Both ends carry the zone, or the end is floating: a DTSTART pinned to a
@@ -469,19 +487,28 @@ export function splitSeriesIcs(
     const recur = ICAL.Recur.fromString(rule)
     // Only trim the part already lived when the pattern itself was not
     // changed: a new rule starts counting from the new DTSTART.
-    if (masterRule && rule === masterRule.toString() && typeof recur.count === 'number') {
-      const used = countInstancesBefore(masterRule, masterStart, cutoff)
-      recur.count = Math.max(1, recur.count - used)
+    if (masterRule) {
+      const newStart = next.getFirstPropertyValue('dtstart') as ICAL.Time
+      if (typeof recur.count === 'number' && samePattern(recur, masterRule, slot, newStart)) {
+        const used = countInstancesBefore(masterRule, masterStart, cutoff)
+        recur.count = Math.max(1, recur.count - used)
+      }
+      moveRule(recur, masterRule, slot, newStart)
     }
     next.updatePropertyWithValue('rrule', recur)
   }
 
+  created.addSubcomponent(next)
+  // Turned into a single event: nothing that follows it is left to carry.
+  if (fields.rrule === '') return { truncated, created: created.toString() }
+
   const carryTimes = (name: 'exdate' | 'rdate') => {
     for (const prop of master.getAllProperties(name)) {
+      if (prop.type === 'period') continue
       const tzid = tzidOf(prop)
       const kept = (prop.getValues() as ICAL.Time[])
         .filter((t) => t.toJSDate().getTime() >= cutoff.getTime())
-        .map((t) => shiftTime(t, delta))
+        .map((t) => shiftWithSeries(t, delta, masterStart))
       if (!kept.length) continue
       const np = new ICAL.Property(name, next)
       np.setValues(kept)
@@ -491,7 +518,6 @@ export function splitSeriesIcs(
   }
   carryTimes('exdate')
   carryTimes('rdate')
-  created.addSubcomponent(next)
 
   for (const override of comp.getAllSubcomponents('vevent')) {
     if (override === master) continue
@@ -517,7 +543,9 @@ export function splitSeriesIcs(
     // without a RECURRENCE-ID, so the clone being re-pointed here always has
     // one. Written as a check rather than an assertion because the clone is a
     // separate object from the one that was tested.
-    if (movedRid) movedRid.setValue(shiftTime(movedRid.getFirstValue() as ICAL.Time, delta))
+    if (movedRid) {
+      movedRid.setValue(shiftWithSeries(movedRid.getFirstValue() as ICAL.Time, delta, masterStart))
+    }
     created.addSubcomponent(moved)
   }
 
