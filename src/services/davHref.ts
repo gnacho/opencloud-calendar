@@ -4,6 +4,7 @@
 
 // URL of a new event resource inside a calendar collection. The name is
 // percent-encoded so it always stays a single path segment of the collection.
+// Slashes are replaced, since servers and `resolveHref` refuse an encoded one.
 /**
  * The collection a resource belongs to: its href without the last segment.
  *
@@ -18,7 +19,7 @@ export function collectionOf(href: string): string {
 }
 
 export function newEventHref(calendarHref: string, name: string): string {
-  return `${calendarHref.replace(/\/$/, '')}/${encodeURIComponent(name)}.ics`
+  return `${calendarHref.replace(/\/$/, '')}/${encodeURIComponent(name.replace(/\//g, '_'))}.ics`
 }
 
 // Resolve an href from a multistatus response against `base` and accept it

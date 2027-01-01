@@ -95,7 +95,9 @@ export class CalDavClient {
   constructor(serverUrl: string, pathId: string, authUsername: string, appToken: string) {
     this.baseUrl = `${serverUrl.replace(/\/$/, '')}/caldav/${encodeURIComponent(pathId)}/`
     this.origin = new URL(this.baseUrl).origin
-    this.authHeader = `Basic ${btoa(`${authUsername}:${appToken}`)}`
+    // btoa takes one byte per character, and a user name can hold any.
+    const bytes = new TextEncoder().encode(`${authUsername}:${appToken}`)
+    this.authHeader = `Basic ${btoa(String.fromCharCode(...bytes))}`
   }
 
   private async request(
