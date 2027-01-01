@@ -452,7 +452,7 @@ describe('resolveRrule', () => {
   it('drops the rule when the user turns repetition off', () => {
     expect(
       resolveRrule({ original: unrepresentable, rebuilt: undefined, recurrenceEdited: true })
-    ).toBeUndefined()
+    ).toBe('')
   })
 
   it('uses the rebuilt rule for a brand new event', () => {
@@ -491,6 +491,14 @@ describe('a rule written in lower case', () => {
   ])('survives a rename: %s', (lower, upper) => {
     expect(rename(lower)).toBe(rename(upper))
     expect(rename(lower)).not.toBeUndefined()
+  })
+
+  it('reads the end as the local date of the instant', () => {
+    // The dialog writes the last second of the local day. In a zone behind UTC
+    // that is already the next date in UTC, and reading those digits moved the
+    // end one day later on every save.
+    expect(parseRrule('FREQ=DAILY;UNTIL=20261020T223000Z').until).toBe('2026-10-21')
+    expect(parseRrule('FREQ=DAILY;UNTIL=20261020').until).toBe('2026-10-20')
   })
 
   it('is read into the form exactly like its upper-case twin', () => {

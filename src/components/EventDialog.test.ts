@@ -622,7 +622,7 @@ describe('recurrence the dialog cannot express', () => {
     const w = dialog({ event: event({ rrule: 'FREQ=WEEKLY;BYDAY=MO', seriesUid: undefined }) })
     await field(w, 'Repeat').setValue('NONE')
     await save(w)
-    expect(payload(w, 'update').rrule).toBeUndefined()
+    expect(payload(w, 'update').rrule).toBe('')
   })
 })
 

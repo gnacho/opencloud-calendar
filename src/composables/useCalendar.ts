@@ -384,6 +384,8 @@ export function useCalendar() {
             }
           : e
       )
+      // With the repetition removed there is one event left, not a moved list.
+      if (event.rrule === '') await reloadRange()
     } else {
       // Plain edit - GET + merge + PUT so alarms, attendees and any other
       // property set by another client are not dropped by the rewrite.

@@ -41,6 +41,16 @@ function rrulePart(rrule: string, part: string, value: string): string | undefin
   return new RegExp(`(^|;)${part}=(${value})`, 'i').exec(rrule)?.[2]?.toUpperCase()
 }
 
+/** The local date of an UNTIL value, as YYYY-MM-DD, or '' when it is not one. */
+function untilDate(value: string): string {
+  const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)Z)?/.exec(value)
+  if (!m) return ''
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number)
+  const at = m[4] ? new Date(Date.UTC(y, mo - 1, d, h, mi, s)) : new Date(y, mo - 1, d)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`
+}
+
 export function parseRrule(rrule: string): ParsedRrule {
   // The NONE fallback cannot be reached by anything a server sends: the string
   // comes from ical.js's `toString()`, which always writes a FREQ part -
@@ -52,10 +62,7 @@ export function parseRrule(rrule: string): ParsedRrule {
   const isNthWeekday = freq === 'MONTHLY' && /^-?\d+[A-Z]{2}$/.test(bydayRaw)
   const days = !isNthWeekday && bydayRaw ? bydayRaw.split(',') : []
   const count = rrulePart(rrule, 'COUNT', '\\d+')
-  // Exactly eight digits, so `\d+` instead would capture the same thing: the
-  // next character of a timestamp is the `T`, and the slices below cut the
-  // capture at 8 regardless. Not worth a test.
-  const until = rrulePart(rrule, 'UNTIL', '\\d{8}')
+  const until = untilDate(rrulePart(rrule, 'UNTIL', '[^;]+') ?? '')
   return {
     freq,
     interval: interval ? Math.max(1, parseInt(interval, 10)) : 1,
@@ -64,7 +71,7 @@ export function parseRrule(rrule: string): ParsedRrule {
     monthlyByday: isNthWeekday ? bydayRaw : '',
     endType: count ? 'COUNT' : until ? 'UNTIL' : 'NEVER',
     count: count ? parseInt(count, 10) : 10,
-    until: until ? `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}` : ''
+    until
   }
 }
 
@@ -126,7 +133,9 @@ export function resolveRrule(opts: {
   // below finds no unmodelled parts either and returns the same thing. Measured
   // (#169), so breaking it changes nothing and no test says so on purpose.
   if (!original) return rebuilt
-  if (recurrenceEdited) return rebuilt
+  // An empty rule, not a missing one: "no rule given" means "leave it as it is"
+  // to everything that edits a series, so the repetition could not be removed.
+  if (recurrenceEdited) return rebuilt ?? ''
   return unmodelledRruleParts(original).length > 0 ? original : rebuilt
 }
 
